@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <title>A* : plus court chemin</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        :root {
+            --paper: #eaf0f6; --panel: #f7fafd; --ink: #14233a; --muted: #5b6b82; --line: #c9d6e4;
+            --wall: #14233a; --start: #1b5fd6; --goal: #d6336c; --path: #f2a900; --expl: rgba(14, 143, 143, .22);
+            --btn: #14233a; --btn-text: #f7fafd; --soft: #dce6f1;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --paper: #0f1826; --panel: #172336; --ink: #e8eef7; --muted: #92a3bb; --line: #2a3b55;
+                --wall: #8ea3c2; --start: #5b9bff; --goal: #ff6b9a; --path: #ffc533; --expl: rgba(64, 200, 200, .2);
+                --btn: #e8eef7; --btn-text: #0f1826; --soft: #22314a;
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; min-height: 100vh; color: var(--ink); background-color: var(--paper);
+            background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+            background-size: 28px 28px; background-position: -1px -1px;
+            font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 18px 40px; }
+        header { margin-bottom: 20px; }
+        h1 { font: 700 clamp(1.9rem, 4vw, 2.8rem)/1.05 Georgia, "Times New Roman", serif; letter-spacing: -.02em; margin: 0 0 8px; }
+        header p { margin: 0; color: var(--muted); max-width: 62ch; }
+        .formule { display: inline-block; margin-top: 10px; padding: 4px 12px; border-left: 4px solid var(--path); background: var(--panel); font: 600 1rem Georgia, serif; }
+
+        .app { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
+        .board { background: var(--panel); padding: 14px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(20, 35, 58, .12); }
+        canvas { display: block; width: 100%; height: auto; border-radius: 8px; background: var(--panel); touch-action: none; cursor: crosshair; }
+
+        .tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
+        .seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; }
+        .seg input { position: absolute; opacity: 0; pointer-events: none; }
+        .seg label { padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: .92rem; font-weight: 600; color: var(--muted); transition: background .15s, color .15s; }
+        .seg input:checked + label { background: var(--btn); color: var(--btn-text); }
+        .seg input:focus-visible + label { outline: 2px solid var(--start); outline-offset: 2px; }
+
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+        button { font: inherit; font-weight: 600; padding: 10px 18px; border: 0; border-radius: 10px; cursor: pointer; background: var(--soft); color: var(--ink); }
+        button.main { background: var(--start); color: #fff; padding: 10px 26px; }
+        button:hover { filter: brightness(1.08); }
+        button:active { transform: translateY(1px); }
+        button:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--start); outline-offset: 2px; }
+        .vit { display: flex; gap: 8px; align-items: center; margin-left: auto; font-size: .9rem; color: var(--muted); }
+
+        aside { display: flex; flex-direction: column; gap: 22px; }
+        .stats { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+        .stats h2, .legend h2 { font: 700 1.05rem Georgia, serif; margin: 0 0 10px; }
+        .stat { display: flex; justify-content: space-between; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); }
+        .stat:first-of-type { border-top: 0; }
+        .stat span { color: var(--muted); font-size: .92rem; }
+        .stat b { font: 700 1.6rem Georgia, serif; font-variant-numeric: tabular-nums; }
+        #info { margin: 10px 0 0; font-size: .92rem; color: var(--muted); min-height: 2.8em; }
+        .legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: .94rem; }
+        .legend li { display: flex; gap: 10px; align-items: center; }
+        .sw { width: 18px; height: 18px; border-radius: 4px; flex: none; }
+        .sw.c { border-radius: 50%; }
+
+        @media (max-width: 860px) { .app { grid-template-columns: 1fr; } .vit { margin-left: 0; } }
+        @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <h1>A* : le plus court chemin</h1>
+        <p>Dessine des obstacles, place le départ et le but, puis regarde l’algorithme, exécuté côté serveur avec Symfony, explorer la grille.</p>
+        <div class="formule">f(n) = g(n) + h(n)</div>
+    </header>
+
+    <div class="app">
+        <section class="board" aria-label="Grille">
+            <div class="tools">
+                <div class="seg" role="radiogroup" aria-label="Outil">
+                    <input type="radio" name="mode" id="m1" value="mur" checked><label for="m1">Murs</label>
+                    <input type="radio" name="mode" id="m2" value="depart"><label for="m2">Départ</label>
+                    <input type="radio" name="mode" id="m3" value="but"><label for="m3">But</label>
+                </div>
+            </div>
+            <canvas id="cv"></canvas>
+            <div class="actions">
+                <button id="run" class="main">Lancer A*</button>
+                <button id="rnd">Murs aléatoires</button>
+                <button id="clr">Effacer</button>
+                <label class="vit">Vitesse <input type="range" id="vit" min="1" max="10" value="6"></label>
+            </div>
+        </section>
+
+        <aside>
+            <div class="stats" aria-live="polite">
+                <h2>Résultat</h2>
+                <div class="stat"><span>Cases explorées</span><b id="st-expl">0</b></div>
+                <div class="stat"><span>Coût du chemin</span><b id="st-cout">–</b></div>
+                <p id="info">Clique ou glisse sur la grille pour dessiner des murs.</p>
+            </div>
+            <div class="stats legend">
+                <h2>Légende</h2>
+                <ul>
+                    <li><span class="sw c" style="background: var(--start)"></span>Départ</li>
+                    <li><span class="sw c" style="background: var(--goal)"></span>But</li>
+                    <li><span class="sw" style="background: var(--wall)"></span>Mur</li>
+                    <li><span class="sw" style="background: var(--expl); outline: 1px solid var(--line)"></span>Case explorée</li>
+                    <li><span class="sw" style="background: var(--path)"></span>Chemin optimal</li>
+                </ul>
+            </div>
+        </aside>
+    </div>
+</div>
+
+<script>
+    const C = 30, R = 16, S = 32;
+    const URL_API = "{{ path('astar_api') }}";
+    const cv = document.getElementById("cv"), cx = cv.getContext("2d");
+    const $ = id => document.getElementById(id);
+    cv.width = C * S; cv.height = R * S;
+
+    let grille, depart, but, explores = [], chemin = [], anim = null;
+    const col = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const centre = v => v * S + S / 2;
+
+    function init(aleatoire) {
+        clearInterval(anim);
+        grille = Array.from({length: R}, () => Array.from({length: C}, () => (aleatoire && Math.random() < 0.25 ? 1 : 0)));
+        depart = [2, 2]; but = [C - 3, R - 3];
+        grille[depart[1]][depart[0]] = 0; grille[but[1]][but[0]] = 0;
+        explores = []; chemin = [];
+        stats("0", "–", "Clique ou glisse sur la grille pour dessiner des murs.");
+        dessiner();
+    }
+
+    function stats(e, c, msg) {
+        $("st-expl").textContent = e; $("st-cout").textContent = c;
+        if (msg !== undefined) $("info").textContent = msg;
+    }
+
+    function dessiner() {
+        cx.clearRect(0, 0, cv.width, cv.height);
+        cx.strokeStyle = col("--line"); cx.lineWidth = 1;
+        for (let i = 0; i <= C; i++) { cx.beginPath(); cx.moveTo(i * S, 0); cx.lineTo(i * S, R * S); cx.stroke(); }
+        for (let j = 0; j <= R; j++) { cx.beginPath(); cx.moveTo(0, j * S); cx.lineTo(C * S, j * S); cx.stroke(); }
+
+        cx.fillStyle = col("--expl");
+        for (const [x, y] of explores) cx.fillRect(x * S + 1, y * S + 1, S - 2, S - 2);
+
+        cx.fillStyle = col("--wall");
+        for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) {
+            if (grille[y][x] === 1) { cx.beginPath(); cx.roundRect(x * S + 2, y * S + 2, S - 4, S - 4, 5); cx.fill(); }
+        }
+
+        if (chemin.length > 1) {
+            cx.strokeStyle = col("--path"); cx.lineWidth = S * .34; cx.lineCap = "round"; cx.lineJoin = "round";
+            cx.beginPath();
+            chemin.forEach(([x, y], i) => i ? cx.lineTo(centre(x), centre(y)) : cx.moveTo(centre(x), centre(y)));
+            cx.stroke();
+        }
+        pion(depart, col("--start"), "D"); pion(but, col("--goal"), "B");
+    }
+
+    function pion(p, couleur, lettre) {
+        cx.fillStyle = couleur; cx.beginPath(); cx.arc(centre(p[0]), centre(p[1]), S * .4, 0, 7); cx.fill();
+        cx.fillStyle = "#fff"; cx.font = `700 ${S * .46}px Georgia, serif`; cx.textAlign = "center"; cx.textBaseline = "middle";
+        cx.fillText(lettre, centre(p[0]), centre(p[1]) + 1);
+    }
+
+    function caseSous(e) {
+        const r = cv.getBoundingClientRect();
+        return [Math.floor((e.clientX - r.left) / r.width * C), Math.floor((e.clientY - r.top) / r.height * R)];
+    }
+
+    function agir(e, glisse) {
+        const [x, y] = caseSous(e);
+        if (x < 0 || y < 0 || x >= C || y >= R) return;
+        const mode = document.querySelector("input[name=mode]:checked").value;
+        if (mode === "mur") {
+            if ((x === depart[0] && y === depart[1]) || (x === but[0] && y === but[1])) return;
+            grille[y][x] = glisse ? 1 : 1 - grille[y][x];
+        } else if (grille[y][x] === 0) {
+            if (mode === "depart") depart = [x, y]; else but = [x, y];
+        }
+        explores = []; chemin = [];
+        stats("0", "–");
+        dessiner();
+    }
+
+    let appuye = false;
+    cv.addEventListener("pointerdown", e => { appuye = true; agir(e, false); });
+    cv.addEventListener("pointermove", e => { if (appuye && document.querySelector("input[name=mode]:checked").value === "mur") agir(e, true); });
+    addEventListener("pointerup", () => appuye = false);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", dessiner);
+
+    $("rnd").onclick = () => init(true);
+    $("clr").onclick = () => init(false);
+
+    $("run").onclick = async () => {
+        clearInterval(anim);
+        $("info").textContent = "Calcul en cours sur le serveur…";
+        try {
+            const rep = await fetch(URL_API, {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({grille, depart, but}),
+            });
+            const data = await rep.json();
+            if (!rep.ok) { $("info").textContent = data.erreur || "Erreur serveur."; return; }
+
+            explores = []; chemin = [];
+            const delai = 80 - Number($("vit").value) * 7;   // vitesse 1..10 -> 73..10 ms
+            let i = 0;
+            anim = setInterval(() => {
+                if (i < data.explores.length) {
+                    explores.push(data.explores[i++]);
+                    stats(String(i), "–");
+                } else {
+                    clearInterval(anim);
+                    chemin = data.chemin;
+                    stats(String(data.explores.length), data.trouve ? String(data.cout) : "–",
+                        data.trouve ? "Chemin optimal trouvé." : "Aucun chemin possible entre le départ et le but.");
+                }
+                dessiner();
+            }, delai);
+        } catch (err) {
+            $("info").textContent = "Impossible de joindre le serveur.";
+        }
+    };
+
+    init(true);
+</script>
+</body>
+</html>
